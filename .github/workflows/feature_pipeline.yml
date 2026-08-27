@@ -1,0 +1,12 @@
+name: Feature Pipeline
+
+# Scheduling and execution remain disabled until the feature pipeline is implemented.
+on:
+  workflow_dispatch:
+
+jobs:
+  placeholder:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deferred
+        run: echo "Feature pipeline implementation is pending."

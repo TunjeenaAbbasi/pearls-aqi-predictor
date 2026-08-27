@@ -1,0 +1,12 @@
+name: Training Pipeline
+
+# Scheduling and execution remain disabled until the training pipeline is implemented.
+on:
+  workflow_dispatch:
+
+jobs:
+  placeholder:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deferred
+        run: echo "Training pipeline implementation is pending."

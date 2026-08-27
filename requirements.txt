@@ -1,0 +1,16 @@
+# Application and data science
+fastapi>=0.115
+uvicorn[standard]>=0.30
+streamlit>=1.40,<1.50
+scikit-learn>=1.5
+pandas>=2.2,<2.4
+numpy>=2.0,<3
+shap>=0.52,<0.53
+requests>=2.32
+hopsworks>=5.0.6,<5.1
+protobuf>=4.25.4,<5
+
+# Development and quality
+pytest>=8.3
+ruff>=0.8
+mypy>=1.13
