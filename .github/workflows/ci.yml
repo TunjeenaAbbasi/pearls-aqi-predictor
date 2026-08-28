@@ -17,7 +17,7 @@ jobs:
       - name: Compile source
         run: python -m compileall src pipelines dashboard
       - name: Test
-        run: pytest
+        run: python -m pytest
       - name: Lint
         run: ruff check .
       - name: Check formatting
