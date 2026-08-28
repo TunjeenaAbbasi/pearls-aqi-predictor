@@ -23,6 +23,8 @@ env/
 
 # Locally archived provider payloads
 data/raw/
+data/historical/
+data/processed/
 
 # IDE and operating system files
 .vscode/

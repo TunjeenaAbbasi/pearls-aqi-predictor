@@ -6,7 +6,12 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Literal
 
-EndpointType = Literal["air_pollution", "current_weather"]
+EndpointType = Literal[
+    "air_pollution",
+    "current_weather",
+    "air_pollution_history",
+    "historical_weather",
+]
 
 
 class IngestionError(RuntimeError):
@@ -38,6 +43,14 @@ class RawStorageError(IngestionError):
 
 
 @dataclass(frozen=True)
+class RejectedObservation:
+    """A provider row retained in raw storage but excluded from normalization."""
+
+    source_timestamp_utc: datetime | None
+    reason: str
+
+
+@dataclass(frozen=True)
 class Location:
     """Coordinate-first location input with a stable, deterministic identifier."""
 
@@ -56,7 +69,7 @@ class Location:
 @dataclass(frozen=True)
 class AQIObservation:
     provider: Literal["openweather"]
-    endpoint_type: Literal["air_pollution"]
+    endpoint_type: Literal["air_pollution", "air_pollution_history"]
     location_id: str
     latitude: float
     longitude: float
@@ -106,7 +119,35 @@ class WeatherObservation:
         return _observation_to_dict(self)
 
 
-NormalizedObservation = AQIObservation | WeatherObservation
+@dataclass(frozen=True)
+class HistoricalWeatherObservation:
+    """Validated Open-Meteo hourly historical-weather source record."""
+
+    provider: Literal["open_meteo"]
+    endpoint_type: Literal["historical_weather"]
+    location_id: str
+    latitude: float
+    longitude: float
+    source_timestamp_utc: datetime
+    request_timestamp_utc: datetime
+    temperature_2m_c: float | None
+    relative_humidity_2m_percent: float | None
+    surface_pressure_hpa: float | None
+    cloud_cover_percent: float | None
+    wind_speed_10m_mps: float | None
+    wind_direction_10m_deg: float | None
+    precipitation_mm: float | None
+    timezone: Literal["GMT"]
+    utc_offset_seconds: int
+    source_dataset: str | None
+
+    def to_dict(self) -> dict[str, object]:
+        return _observation_to_dict(self)
+
+
+NormalizedObservation = (
+    AQIObservation | WeatherObservation | HistoricalWeatherObservation
+)
 
 
 def _validate_coordinate(

@@ -7,6 +7,7 @@ import json
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from src.ingestion.models import NormalizedObservation, RawStorageError
@@ -16,6 +17,15 @@ LOGGER = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class StoredRawRecord:
+    path: Path
+    payload_hash: str
+    duplicate: bool
+
+
+@dataclass(frozen=True)
+class StoredRawBatch:
+    """Result of preserving one historical provider response unchanged."""
+
     path: Path
     payload_hash: str
     duplicate: bool
@@ -46,6 +56,7 @@ class RawStorage:
             "normalized_record": observation.to_dict(),
             "raw_payload": payload,
             "raw_payload_sha256": payload_hash,
+            "acquisition_metadata": {"archived_before_normalized_validation": True},
         }
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -62,6 +73,106 @@ class RawStorage:
             ) from error
         return StoredRawRecord(path, payload_hash, duplicate=False)
 
+    def store_historical_batch(
+        self,
+        *,
+        provider: str,
+        endpoint_type: str,
+        location_id: str,
+        latitude: float,
+        longitude: float,
+        request_timestamp_utc: datetime,
+        range_start_utc: datetime,
+        range_end_utc: datetime,
+        raw_payload: Mapping[str, object],
+    ) -> StoredRawBatch:
+        """Append an unchanged historical response once, keyed by request range.
+
+        A batch record prevents a multi-day response from being copied into every
+        hourly normalized observation. Its hash is the provenance link for the
+        validated observations and the merged source-alignment dataset.
+        """
+
+        payload = dict(raw_payload)
+        payload_hash = _payload_hash(payload)
+        identity = "|".join(
+            (
+                provider,
+                endpoint_type,
+                location_id,
+                _utc_isoformat(range_start_utc),
+                _utc_isoformat(range_end_utc),
+            )
+        )
+        path = self._historical_path_for(endpoint_type, location_id, range_start_utc)
+        record = {
+            "provider": provider,
+            "endpoint_type": endpoint_type,
+            "location_id": location_id,
+            "latitude": latitude,
+            "longitude": longitude,
+            "request_timestamp_utc": _utc_isoformat(request_timestamp_utc),
+            "range_start_utc": _utc_isoformat(range_start_utc),
+            "range_end_utc": _utc_isoformat(range_end_utc),
+            "batch_identity": identity,
+            "raw_payload": payload,
+            "raw_payload_sha256": payload_hash,
+        }
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if self._has_exact_duplicate(
+                path, identity, payload_hash, "batch_identity"
+            ):
+                LOGGER.debug("Exact historical duplicate ignored: %s", identity)
+                return StoredRawBatch(path, payload_hash, duplicate=True)
+            with path.open("a", encoding="utf-8", newline="\n") as handle:
+                handle.write(
+                    json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n"
+                )
+        except (OSError, TypeError, ValueError) as error:
+            raise RawStorageError("Unable to persist historical raw batch.") from error
+        return StoredRawBatch(path, payload_hash, duplicate=False)
+
+    def store_historical_validation(
+        self,
+        *,
+        provider: str,
+        endpoint_type: str,
+        location_id: str,
+        payload_hash: str,
+        source_timestamp_utc: datetime | None,
+        reason: str,
+        request_timestamp_utc: datetime,
+    ) -> Path:
+        """Append a safe validation outcome linked to an immutable raw payload."""
+
+        path = self._root / location_id / "historical" / "validation.jsonl"
+        record = {
+            "provider": provider,
+            "endpoint_type": endpoint_type,
+            "location_id": location_id,
+            "raw_payload_sha256": payload_hash,
+            "source_timestamp_utc": (
+                _utc_isoformat(source_timestamp_utc)
+                if source_timestamp_utc is not None
+                else None
+            ),
+            "request_timestamp_utc": _utc_isoformat(request_timestamp_utc),
+            "validation_status": "rejected",
+            "reason": reason,
+        }
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8", newline="\n") as handle:
+                handle.write(
+                    json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n"
+                )
+        except (OSError, TypeError, ValueError) as error:
+            raise RawStorageError(
+                "Unable to persist historical validation outcome."
+            ) from error
+        return path
+
     def _path_for(self, observation: NormalizedObservation) -> Path:
         date = observation.source_timestamp_utc.date()
         return (
@@ -73,8 +184,27 @@ class RawStorage:
             / f"{date:%Y-%m-%d}.jsonl"
         )
 
+    def _historical_path_for(
+        self, endpoint_type: str, location_id: str, range_start_utc: datetime
+    ) -> Path:
+        date = range_start_utc.astimezone(UTC).date()
+        return (
+            self._root
+            / location_id
+            / "historical"
+            / endpoint_type
+            / f"{date:%Y}"
+            / f"{date:%m}"
+            / f"{date:%Y-%m}.jsonl"
+        )
+
     @staticmethod
-    def _has_exact_duplicate(path: Path, identity: str, payload_hash: str) -> bool:
+    def _has_exact_duplicate(
+        path: Path,
+        identity: str,
+        payload_hash: str,
+        identity_field: str = "observation_identity",
+    ) -> bool:
         if not path.exists():
             return False
         try:
@@ -82,7 +212,7 @@ class RawStorage:
                 for line in handle:
                     record = json.loads(line)
                     if (
-                        record.get("observation_identity") == identity
+                        record.get(identity_field) == identity
                         and record.get("raw_payload_sha256") == payload_hash
                     ):
                         return True
@@ -110,3 +240,9 @@ def _observation_identity(observation: NormalizedObservation) -> str:
             source_timestamp,
         )
     )
+
+
+def _utc_isoformat(value: datetime) -> str:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise RawStorageError("Historical timestamps must be timezone-aware.")
+    return value.astimezone(UTC).isoformat()

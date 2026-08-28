@@ -95,3 +95,96 @@ are never overwritten or deleted by Day 2 storage.
   losing a provider response.
 - Logs contain provider, endpoint, location, and safe correlation context only;
   credentials and credential-bearing URLs are excluded.
+
+## Day 2 historical source-acquisition contract
+
+Historical acquisition persists provider responses and a source-aligned dataset
+for later EDA. It does **not** clean values, impute gaps, construct lags or
+targets, create features, or select model inputs.
+
+### Sources, ranges, and UTC policy
+
+| Source | Endpoint | Historical fields and units | Provenance notes |
+| --- | --- | --- | --- |
+| OpenWeather | `/data/2.5/air_pollution/history` | `aqi` (provider scale `openweather_1_5`), `co`, `no`, `no2`, `o3`, `so2`, `pm2_5`, `pm10`, `nh3` (all `ug/m3`) | `dt` Unix timestamps become timezone-aware UTC timestamps. The AQI is preserved as 1â€“5 and is never converted to 0â€“500. |
+| Open-Meteo | `https://archive-api.open-meteo.com/v1/archive` | `temperature_2m` (Â°C), `relative_humidity_2m` (%), `surface_pressure` (hPa), `cloud_cover` (%), `wind_speed_10m` (m/s), `wind_direction_10m` (degrees), `precipitation` (mm) | Requested with `timezone=GMT`, Celsius, m/s, and mm. It is historical/reanalysis data, not an OpenWeather current-weather response. Precipitation is the provider's preceding-hour total. |
+
+Both sources are requested in non-overlapping inclusive UTC date chunks of at
+most 31 days. Every source timestamp must be an exact timezone-aware UTC hour
+inside its requested range. Invalid timestamps, invalid schema/units, or a
+conflicting duplicate timestamp reject the acquisition rather than fabricating
+a value. Exact duplicate observations are suppressed for the merged output.
+
+### Historical raw storage
+
+Whole provider responses are preserved once per request range as append-only
+JSONL batches:
+
+```text
+data/raw/openweather/<location_id>/historical/air_pollution_history/YYYY/MM/YYYY-MM.jsonl
+data/raw/open_meteo/<location_id>/historical/historical_weather/YYYY/MM/YYYY-MM.jsonl
+```
+
+Each batch contains `provider`, `endpoint_type`, `location_id`, latitude,
+longitude, `request_timestamp_utc`, `range_start_utc`, `range_end_utc`, a
+deterministic range-only `batch_identity`, unmodified `raw_payload`, and its
+canonical `raw_payload_sha256`. Re-running the same range with the same hash
+does not append it; a changed provider payload is appended for audit history.
+No credentials, credential-bearing URL, or authorization header is stored.
+
+### Deterministic source-aligned dataset
+
+The historical output is an outer exact-UTC-hour alignment at:
+
+```text
+data/historical/<location_id>/<start-date>_to_<end-date>_utc.csv
+```
+
+Its columns are `location_id`, `latitude`, `longitude`, `timestamp_utc`, the
+prefixed OpenWeather AQI/pollutant fields and `openweather_raw_payload_sha256`,
+then the prefixed Open-Meteo fields and `open_meteo_raw_payload_sha256`.
+The hash columns trace every populated provider side to its archived raw batch.
+An hour present in only one source remains in the outer alignment with blank
+fields for the absent source; this records a gap and is not imputation.
+
+`open_meteo_surface_pressure_hpa` must never be relabelled as OpenWeather
+`pressure_hpa`: the providers and measurement semantics are distinct. Optional
+Open-Meteo hourly values may be null only when the provider returned null;
+missing required hourly arrays or unexpected units reject the response.
+
+Historical requests use the existing 10-second timeout, at most two retries,
+bounded exponential backoff, and numeric `Retry-After` for HTTP 429. Timeout,
+connection, 429, and 5xx failures are retryable; 400/401/403/404 are not.
+Malformed JSON, invalid response structures, timestamp failures, and storage
+failures raise typed errors and do not create normalized output.
+
+### Historical validation and quality artifacts
+
+Each successful historical HTTP response is archived before semantic parsing.
+If parsing rejects a provider row, the raw batch remains immutable and a linked
+append-only validation record stores its payload hash, source timestamp where
+available, and safe rejection reason. OpenWeather AQI normalized rows remain
+strictly limited to integer values 1â€“5; fractional, null, missing, or otherwise
+invalid provider AQI values are not rounded, clamped, or normalized and are
+excluded as whole rows.
+
+Missing provider hours are recorded exactly as returned (or absent) and are
+never interpolated. The deterministic outer-aligned CSV retains weather-only
+hours with null AQI and AQI-only hours with null weather. Its adjacent
+`*_quality_report.json` records requested/actual coverage, rejected rows,
+missing-hour gap groups, duplicates, outer-join counts, shape, and null counts.
+
+## Processed hourly feature and target contract
+
+The processed dataset remains hourly. Negative pollutant cells are converted to
+null individually; AQI is never interpolated, forward-filled, or back-filled.
+The approved model schema has exactly 56 current-or-past-looking AQI/pollutant,
+lag, complete trailing-window, and calendar features. Historical Open-Meteo
+weather is retained for audit but excluded because an equivalent inference-time
+weather contract is not yet established. Raw hashes, location metadata, scale,
+and provider metadata are also excluded from model inputs.
+
+Targets are exact UTC key lookups: `target_1d`, `target_2d`, and `target_3d`
+refer to AQI at T+24, T+48, and T+72 hours, respectively. Chronological splits
+use the documented train/validation/test ranges and three-day purges. No learned
+imputation, scaling, selection, or transformation is fitted at this stage.

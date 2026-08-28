@@ -18,6 +18,7 @@ from src.ingestion.models import (
     Location,
     ProviderRequestError,
     ProviderResponseError,
+    RejectedObservation,
     RetryExhaustedError,
     WeatherObservation,
 )
@@ -84,11 +85,46 @@ class OpenWeatherClient:
         )
         return _parse_current_weather(payload, location, request_timestamp), payload
 
+    def fetch_historical_air_pollution(
+        self, location: Location, start_utc: datetime, end_utc: datetime
+    ) -> tuple[list[AQIObservation], dict[str, object], datetime]:
+        """Fetch validated hourly air-pollution records for one UTC range."""
+
+        payload, request_timestamp = self.fetch_historical_air_pollution_payload(
+            location, start_utc, end_utc
+        )
+        observations, rejected = parse_historical_air_pollution(
+            payload, location, request_timestamp
+        )
+        if rejected:
+            raise ProviderResponseError(rejected[0].reason)
+        return observations, payload, request_timestamp
+
+    def fetch_historical_air_pollution_payload(
+        self, location: Location, start_utc: datetime, end_utc: datetime
+    ) -> tuple[dict[str, object], datetime]:
+        """Retrieve a historical payload without semantic normalization."""
+
+        start = _utc_timestamp(start_utc)
+        end = _utc_timestamp(end_utc)
+        if start > end:
+            raise ProviderResponseError("Historical air-pollution range is invalid.")
+        return self._get_json(
+            "air_pollution/history",
+            location,
+            {
+                "lat": location.latitude,
+                "lon": location.longitude,
+                "start": int(start.timestamp()),
+                "end": int(end.timestamp()),
+            },
+        )
+
     def _get_json(
         self,
         endpoint: str,
         location: Location,
-        params: dict[str, str | float],
+        params: dict[str, str | float | int],
     ) -> tuple[dict[str, object], datetime]:
         safe_params = {**params, "appid": self._api_key}
         url = f"{BASE_URL}/{endpoint}"
@@ -166,6 +202,71 @@ def _parse_air_pollution(
     if not isinstance(entries, list) or not entries or not isinstance(entries[0], dict):
         raise ProviderResponseError("Air-pollution response requires a non-empty list.")
     entry = entries[0]
+    return _parse_air_pollution_entry(
+        entry,
+        location,
+        request_timestamp,
+        latitude,
+        longitude,
+        "air_pollution",
+    )
+
+
+def parse_historical_air_pollution(
+    payload: Mapping[str, object], location: Location, request_timestamp: datetime
+) -> tuple[list[AQIObservation], list[RejectedObservation]]:
+    longitude, latitude = _air_coordinates(payload.get("coord"))
+    _validate_coordinates(latitude, longitude)
+    entries = payload.get("list")
+    if not isinstance(entries, list) or not entries:
+        raise ProviderResponseError("Air-pollution response requires a non-empty list.")
+    observations: list[AQIObservation] = []
+    rejected: list[RejectedObservation] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            rejected.append(
+                RejectedObservation(
+                    source_timestamp_utc=None,
+                    reason="Air-pollution response list entry must be an object.",
+                )
+            )
+            continue
+        try:
+            observations.append(
+                _parse_air_pollution_entry(
+                    entry,
+                    location,
+                    request_timestamp,
+                    latitude,
+                    longitude,
+                    "air_pollution_history",
+                )
+            )
+        except ProviderResponseError as error:
+            rejected.append(
+                RejectedObservation(
+                    source_timestamp_utc=_rejection_timestamp(entry.get("dt")),
+                    reason=str(error),
+                )
+            )
+    return observations, rejected
+
+
+def _rejection_timestamp(value: object) -> datetime | None:
+    try:
+        return _parse_timestamp(value)
+    except ProviderResponseError:
+        return None
+
+
+def _parse_air_pollution_entry(
+    entry: Mapping[str, object],
+    location: Location,
+    request_timestamp: datetime,
+    latitude: float,
+    longitude: float,
+    endpoint_type: str,
+) -> AQIObservation:
     source_timestamp = _parse_timestamp(entry.get("dt"))
     main = _required_object(entry, "main")
     aqi = _required_number(main, "aqi")
@@ -178,7 +279,7 @@ def _parse_air_pollution(
     _validate_coordinates(latitude, longitude)
     return AQIObservation(
         provider="openweather",
-        endpoint_type="air_pollution",
+        endpoint_type=endpoint_type,  # type: ignore[arg-type]
         location_id=location.location_id,
         latitude=latitude,
         longitude=longitude,
