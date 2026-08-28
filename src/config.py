@@ -111,6 +111,23 @@ def load_settings(
     )
 
 
+def load_openweather_api_key(
+    dotenv_path: Path = Path(".env"),
+    environ: MutableMapping[str, str] | None = None,
+) -> str:
+    """Return the credential needed for OpenWeather ingestion only.
+
+    Day 2 ingestion must not require credentials for later-day Hopsworks work.
+    """
+
+    target = os.environ if environ is None else environ
+    load_dotenv(dotenv_path, target)
+    api_key = target.get("OPENWEATHER_API_KEY", "").strip()
+    if not api_key:
+        raise ConfigurationError("OPENWEATHER_API_KEY is required for ingestion.")
+    return api_key
+
+
 def _unquote(value: str) -> str:
     """Remove one matching pair of single or double quotes from a value."""
 

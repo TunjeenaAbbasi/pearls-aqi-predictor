@@ -21,6 +21,9 @@ env/
 # Streamlit
 .streamlit/secrets.toml
 
+# Locally archived provider payloads
+data/raw/
+
 # IDE and operating system files
 .vscode/
 .idea/
