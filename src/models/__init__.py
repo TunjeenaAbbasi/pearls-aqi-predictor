@@ -29,9 +29,19 @@ from src.models.evaluation import (
     regression_metrics,
     root_mean_squared_error,
 )
+from src.models.persistence import (
+    BASELINE_COHORT_IDENTITY,
+    PERSISTENCE_FEATURE,
+    PersistenceEvaluation,
+    PersistenceUnavailableError,
+    evaluate_persistence,
+    persistence_predictions,
+)
 
 __all__ = [
     "HORIZON_TARGETS",
+    "BASELINE_COHORT_IDENTITY",
+    "PERSISTENCE_FEATURE",
     "PROJECT_RANDOM_SEED",
     "PROCESSED_FRAME_COLUMNS",
     "PURGE_RANGES",
@@ -42,6 +52,8 @@ __all__ = [
     "Horizon",
     "LearnedCohort",
     "MetricContractError",
+    "PersistenceEvaluation",
+    "PersistenceUnavailableError",
     "PurgeName",
     "RegressionMetrics",
     "SplitName",
@@ -49,8 +61,10 @@ __all__ = [
     "chronological_ml_splits",
     "coefficient_of_determination",
     "extract_model_features",
+    "evaluate_persistence",
     "learned_cohort",
     "mean_absolute_error",
+    "persistence_predictions",
     "regression_metrics",
     "root_mean_squared_error",
     "validate_processed_frame",
