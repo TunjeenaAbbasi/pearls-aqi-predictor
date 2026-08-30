@@ -32,3 +32,22 @@ def test_duplicate_timestamp_rejected():
     value.loc[1, "timestamp_utc"] = value.loc[0, "timestamp_utc"]
     with pytest.raises(ValueError, match="unique"):
         clean_historical_frame(value)
+
+
+def test_missing_required_schema_rejected():
+    with pytest.raises(ValueError, match="columns missing"):
+        clean_historical_frame(frame().drop(columns=["openweather_aqi"]))
+
+
+def test_invalid_populated_aqi_rejected_without_coercion():
+    value = frame()
+    value.loc[1, "openweather_aqi"] = 3.5
+    with pytest.raises(ValueError, match="integer from 1 through 5"):
+        clean_historical_frame(value)
+
+
+def test_non_hourly_or_incomplete_timeline_rejected():
+    value = frame()
+    value.loc[0, "timestamp_utc"] = "2024-01-01T02:00:00Z"
+    with pytest.raises(ValueError, match="continuous"):
+        clean_historical_frame(value)

@@ -18,7 +18,7 @@ This is the permanent implementation-side continuation checkpoint for future Cod
 
 ## 4. Current pipeline state
 
-`src/config.py` safely loads environment configuration. `src/ingestion/` provides OpenWeather current/historical AQI and Open-Meteo historical weather. `src/storage/raw_storage.py` provides append-only JSONL, canonical SHA-256, duplicate/revision and validation records. `src/ingestion/historical.py` acquires historical data, outer-merges hourly sources, and writes a quality report. `src/preprocessing/` cleans/builds processed data. `src/features/` builds features, targets, and splits. Models, Hopsworks, registry, prediction API, dashboard, SHAP, and operational workflows are not implemented.
+`src/config.py` safely loads environment configuration. `src/ingestion/` provides OpenWeather current/historical AQI and Open-Meteo historical weather. `src/storage/raw_storage.py` provides append-only JSONL, canonical SHA-256, duplicate/revision and validation records. `src/ingestion/historical.py` acquires historical data, outer-merges hourly sources, and writes a quality report. `src/preprocessing/` cleans/builds processed data. `src/features/` builds features, targets, and splits. The Day-3 backfill and incremental feature entry points reuse these contracts and enforce the ordered feature schema. Models, Hopsworks, registry, prediction API, dashboard, SHAP, and production scheduling are not implemented.
 
 ## 5. Data provider implementation
 
@@ -62,7 +62,7 @@ Timestamps are UTC-aware, sorted, unique, and hourly. Populated AQI must be inte
 
 ## 12. Test coverage
 
-`tests/unit/test_config.py` covers config; `test_ingestion.py` and `test_raw_storage.py` cover mocked provider/retry/audit behavior; `test_historical_sources.py` covers historical rejection handling. `tests/integration/test_openweather_ingestion_flow.py` covers mocked ingestion-to-storage. `tests/features/test_cleaning.py`, `test_aqi_features.py`, `test_targets.py`, and `test_temporal_split.py` cover feature contracts. `tests/integration/test_training_inference_feature_schema.py` protects the ordered 56-feature no-weather schema.
+`tests/unit/test_config.py` covers config; `test_ingestion.py` and `test_raw_storage.py` cover mocked provider/retry/audit behavior; `test_historical_sources.py` covers historical rejection handling. `tests/integration/test_openweather_ingestion_flow.py` covers mocked ingestion-to-storage. `tests/features/test_cleaning.py`, `test_aqi_features.py`, `test_targets.py`, and `test_temporal_split.py` cover validation, leakage, exact targets, and split contracts. `tests/integration/test_training_inference_feature_schema.py` protects the ordered 56-feature no-weather schema; `test_day3_pipelines.py` covers offline backfill orchestration, historical/incremental compatibility, context requirements, and quality-report counts.
 
 ## 13. Quality gates
 
@@ -86,11 +86,11 @@ Do not redesign frozen architecture, rescale OpenWeather AQI, randomly split tim
 
 ## 18. Deferred work
 
-Completed: configuration, ingestion/raw storage, historical acquisition, cleaning, features, exact targets, temporal splits, and tests. Deferred: Hopsworks Feature Store/Registry, models/training/evaluation/selection, serving, Streamlit, SHAP, scheduled workflows, and end-to-end serving.
+Completed: configuration, ingestion/raw storage, historical acquisition, cleaning, features, exact targets, temporal splits, thin backfill/incremental pipelines, schema compatibility checks, and tests. Deferred: Hopsworks Feature Store/Registry, models/training/evaluation/selection, serving, Streamlit, SHAP, production scheduling, and end-to-end serving.
 
 ## 19. Exact resume point
 
-Do not repeat backfill or regenerate ignored data unless requested. The frozen plan's next logical milestone is Day 4 training/Feature Store/Registry. Discrepancy: `40bbf8c` implements cleaning/features although the plan labels that scope Day 3; `feature_pipeline.yml` remains a manual placeholder claiming feature work is pending. Inspect scope before changes.
+Do not repeat backfill or regenerate ignored data unless requested. After the Day-3 completion diff is reviewed and committed, the frozen plan's next logical milestone is Day 4 training/Feature Store/Registry. `feature_pipeline.yml` remains manually triggered because production scheduling is intentionally deferred until Day 5.
 
 ## 20. Future Codex startup checklist
 

@@ -1,12 +1,12 @@
 name: Feature Pipeline
 
-# Scheduling and execution remain disabled until the feature pipeline is implemented.
+# The Day-3 feature pipeline exists. Production scheduling remains deferred to Day 5.
 on:
   workflow_dispatch:
 
 jobs:
-  placeholder:
+  automation-deferred:
     runs-on: ubuntu-latest
     steps:
-      - name: Deferred
-        run: echo "Feature pipeline implementation is pending."
+      - name: Day-5 automation deferred
+        run: echo "Feature pipeline implemented; production scheduling is deferred."

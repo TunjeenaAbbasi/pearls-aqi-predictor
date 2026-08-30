@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pandas as pd  # type: ignore[import-untyped]
 
+TARGET_COLUMNS = ("target_1d", "target_2d", "target_3d")
+
 
 def build_targets(cleaned: pd.DataFrame) -> pd.DataFrame:
     base = cleaned.loc[:, ["timestamp_utc"]].copy()

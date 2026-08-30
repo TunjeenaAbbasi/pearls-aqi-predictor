@@ -34,6 +34,23 @@ MODEL_FEATURE_COLUMNS = (
     )
     + ("hour_sin", "hour_cos", "dow_sin", "dow_cos", "doy_sin", "doy_cos")
 )
+FEATURE_FRAME_COLUMNS = ("location_id", "timestamp_utc", *MODEL_FEATURE_COLUMNS)
+
+
+def validate_feature_schema(
+    frame: pd.DataFrame, *, trailing_columns: tuple[str, ...] = ()
+) -> None:
+    """Require the frozen feature order, optionally followed by known columns."""
+
+    expected = (*FEATURE_FRAME_COLUMNS, *trailing_columns)
+    missing = [column for column in expected if column not in frame.columns]
+    if missing:
+        raise ValueError(f"Feature frame columns missing: {missing}")
+    actual = tuple(frame.columns)
+    if actual != expected:
+        raise ValueError(
+            "Feature frame schema/order is incompatible with MODEL_FEATURE_COLUMNS."
+        )
 
 
 def build_features(cleaned: pd.DataFrame) -> pd.DataFrame:
@@ -63,4 +80,6 @@ def build_features(cleaned: pd.DataFrame) -> pd.DataFrame:
     result["dow_cos"] = np.cos(2 * np.pi * stamp.dt.dayofweek / 7)
     result["doy_sin"] = np.sin(2 * np.pi * (stamp.dt.dayofyear - 1) / 365.2425)
     result["doy_cos"] = np.cos(2 * np.pi * (stamp.dt.dayofyear - 1) / 365.2425)
-    return result.loc[:, ["location_id", "timestamp_utc", *MODEL_FEATURE_COLUMNS]]
+    result = result.loc[:, FEATURE_FRAME_COLUMNS]
+    validate_feature_schema(result)
+    return result

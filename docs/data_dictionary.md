@@ -2,9 +2,8 @@
 
 ## Day 2 raw ingestion contract
 
-This document describes only the OpenWeather ingestion and local raw-storage
-contract completed in Day 2. Cleaning rules, features, targets, and model fields
-are intentionally not defined here yet.
+This document describes the implemented raw-ingestion, historical-source,
+cleaning, feature, target, and temporal-split contracts through Day 3.
 
 ### Storage format and location
 
@@ -178,13 +177,109 @@ missing-hour gap groups, duplicates, outer-join counts, shape, and null counts.
 
 The processed dataset remains hourly. Negative pollutant cells are converted to
 null individually; AQI is never interpolated, forward-filled, or back-filled.
-The approved model schema has exactly 56 current-or-past-looking AQI/pollutant,
-lag, complete trailing-window, and calendar features. Historical Open-Meteo
-weather is retained for audit but excluded because an equivalent inference-time
-weather contract is not yet established. Raw hashes, location metadata, scale,
-and provider metadata are also excluded from model inputs.
+Populated OpenWeather AQI remains an integer on the native `openweather_1_5`
+scale. Fractional or out-of-range provider AQI is rejected, never rounded,
+clamped, coerced, or rescaled. Missing provider values and unavailable lag or
+window values remain null. Legitimate positive pollutant extremes remain.
 
-Targets are exact UTC key lookups: `target_1d`, `target_2d`, and `target_3d`
-refer to AQI at T+24, T+48, and T+72 hours, respectively. Chronological splits
-use the documented train/validation/test ranges and three-day purges. No learned
-imputation, scaling, selection, or transformation is fitted at this stage.
+For a feature timestamp T, every model feature uses information available at or
+before T. Historical Open-Meteo weather is retained for audit but excluded from
+the production feature schema because equivalent serving-time semantics have
+not been established. Raw hashes, location metadata, coordinates, AQI scale,
+provider metadata, and targets are also excluded from model inputs.
+
+### Ordered production feature schema
+
+`MODEL_FEATURE_COLUMNS` is the executable source of truth. Its exact order is:
+
+| # | Feature | Family | Definition at timestamp T |
+|---:|---|---|---|
+| 1 | `openweather_aqi` | Current | Native OpenWeather AQI observed at T. |
+| 2 | `openweather_co_ug_m3` | Current | CO concentration observed at T. |
+| 3 | `openweather_no_ug_m3` | Current | NO concentration observed at T. |
+| 4 | `openweather_no2_ug_m3` | Current | NO2 concentration observed at T. |
+| 5 | `openweather_o3_ug_m3` | Current | O3 concentration observed at T. |
+| 6 | `openweather_so2_ug_m3` | Current | SO2 concentration observed at T. |
+| 7 | `openweather_pm2_5_ug_m3` | Current | PM2.5 concentration observed at T. |
+| 8 | `openweather_pm10_ug_m3` | Current | PM10 concentration observed at T. |
+| 9 | `openweather_nh3_ug_m3` | Current | NH3 concentration observed at T. |
+| 10 | `aqi_lag_1h` | AQI lag | AQI at T-1 hour. |
+| 11 | `aqi_lag_24h` | AQI lag | AQI at T-24 hours. |
+| 12 | `aqi_lag_48h` | AQI lag | AQI at T-48 hours. |
+| 13 | `aqi_lag_72h` | AQI lag | AQI at T-72 hours. |
+| 14 | `aqi_lag_168h` | AQI lag | AQI at T-168 hours. |
+| 15 | `co_lag_24h_ug_m3` | Pollutant lag | CO at T-24 hours. |
+| 16 | `co_lag_72h_ug_m3` | Pollutant lag | CO at T-72 hours. |
+| 17 | `no_lag_24h_ug_m3` | Pollutant lag | NO at T-24 hours. |
+| 18 | `no_lag_72h_ug_m3` | Pollutant lag | NO at T-72 hours. |
+| 19 | `no2_lag_24h_ug_m3` | Pollutant lag | NO2 at T-24 hours. |
+| 20 | `no2_lag_72h_ug_m3` | Pollutant lag | NO2 at T-72 hours. |
+| 21 | `o3_lag_24h_ug_m3` | Pollutant lag | O3 at T-24 hours. |
+| 22 | `o3_lag_72h_ug_m3` | Pollutant lag | O3 at T-72 hours. |
+| 23 | `so2_lag_24h_ug_m3` | Pollutant lag | SO2 at T-24 hours. |
+| 24 | `so2_lag_72h_ug_m3` | Pollutant lag | SO2 at T-72 hours. |
+| 25 | `pm2_5_lag_24h_ug_m3` | Pollutant lag | PM2.5 at T-24 hours. |
+| 26 | `pm2_5_lag_72h_ug_m3` | Pollutant lag | PM2.5 at T-72 hours. |
+| 27 | `pm10_lag_24h_ug_m3` | Pollutant lag | PM10 at T-24 hours. |
+| 28 | `pm10_lag_72h_ug_m3` | Pollutant lag | PM10 at T-72 hours. |
+| 29 | `nh3_lag_24h_ug_m3` | Pollutant lag | NH3 at T-24 hours. |
+| 30 | `nh3_lag_72h_ug_m3` | Pollutant lag | NH3 at T-72 hours. |
+| 31 | `aqi_roll_mean_24` | AQI rolling | Mean over the 24 hourly values ending at T. |
+| 32 | `aqi_roll_std_24` | AQI rolling | Sample standard deviation over the 24 hourly values ending at T. |
+| 33 | `aqi_roll_min_24` | AQI rolling | Minimum over the 24 hourly values ending at T. |
+| 34 | `aqi_roll_max_24` | AQI rolling | Maximum over the 24 hourly values ending at T. |
+| 35 | `aqi_roll_mean_72` | AQI rolling | Mean over the 72 hourly values ending at T. |
+| 36 | `aqi_roll_std_72` | AQI rolling | Sample standard deviation over the 72 hourly values ending at T. |
+| 37 | `aqi_roll_min_72` | AQI rolling | Minimum over the 72 hourly values ending at T. |
+| 38 | `aqi_roll_max_72` | AQI rolling | Maximum over the 72 hourly values ending at T. |
+| 39 | `aqi_roll_mean_168` | AQI rolling | Mean over the 168 hourly values ending at T. |
+| 40 | `aqi_roll_std_168` | AQI rolling | Sample standard deviation over the 168 hourly values ending at T. |
+| 41 | `aqi_roll_min_168` | AQI rolling | Minimum over the 168 hourly values ending at T. |
+| 42 | `aqi_roll_max_168` | AQI rolling | Maximum over the 168 hourly values ending at T. |
+| 43 | `pm2_5_roll_mean_24h_ug_m3` | PM rolling | PM2.5 mean over the 24 hourly values ending at T. |
+| 44 | `pm2_5_roll_std_24h_ug_m3` | PM rolling | PM2.5 sample standard deviation over the 24 hourly values ending at T. |
+| 45 | `pm2_5_roll_mean_72h_ug_m3` | PM rolling | PM2.5 mean over the 72 hourly values ending at T. |
+| 46 | `pm2_5_roll_std_72h_ug_m3` | PM rolling | PM2.5 sample standard deviation over the 72 hourly values ending at T. |
+| 47 | `pm10_roll_mean_24h_ug_m3` | PM rolling | PM10 mean over the 24 hourly values ending at T. |
+| 48 | `pm10_roll_std_24h_ug_m3` | PM rolling | PM10 sample standard deviation over the 24 hourly values ending at T. |
+| 49 | `pm10_roll_mean_72h_ug_m3` | PM rolling | PM10 mean over the 72 hourly values ending at T. |
+| 50 | `pm10_roll_std_72h_ug_m3` | PM rolling | PM10 sample standard deviation over the 72 hourly values ending at T. |
+| 51 | `hour_sin` | Calendar | Sine encoding of the UTC hour of T. |
+| 52 | `hour_cos` | Calendar | Cosine encoding of the UTC hour of T. |
+| 53 | `dow_sin` | Calendar | Sine encoding of the UTC day of week of T. |
+| 54 | `dow_cos` | Calendar | Cosine encoding of the UTC day of week of T. |
+| 55 | `doy_sin` | Calendar | Sine encoding of the UTC day of year of T using a 365.2425-day period. |
+| 56 | `doy_cos` | Calendar | Cosine encoding of the UTC day of year of T using a 365.2425-day period. |
+
+Rolling features are current-inclusive and require a complete window
+(`min_periods` equals the window size). Missing values within a required window
+therefore leave the corresponding aggregate null; they are not imputed.
+
+### Target contract
+
+Targets use exact UTC timestamp-keyed lookup, never positional row shifting:
+
+| Target | Definition |
+|---|---|
+| `target_1d` | OpenWeather AQI at exact timestamp T+24 hours. |
+| `target_2d` | OpenWeather AQI at exact timestamp T+48 hours. |
+| `target_3d` | OpenWeather AQI at exact timestamp T+72 hours. |
+
+If the exact future timestamp is absent or its AQI is null, the target remains
+null. Real-time incremental feature rows do not create targets because their
+future observations are not yet available.
+
+### Chronological split contract
+
+| Segment | Inclusive UTC range |
+|---|---|
+| Train | `2021-01-01T00:00Z` through `2023-12-28T23:00Z` |
+| Purge 1 | `2023-12-29T00:00Z` through `2023-12-31T23:00Z` |
+| Validation | `2024-01-01T00:00Z` through `2024-12-28T23:00Z` |
+| Purge 2 | `2024-12-29T00:00Z` through `2024-12-31T23:00Z` |
+| Test | `2025-01-01T00:00Z` through `2025-12-28T23:00Z` |
+
+The two 72-hour purges protect the three-day target horizon. Splits are always
+chronological and never randomly shuffled. No learned imputation, scaling,
+selection, or transformation is fitted at this stage; any future learned
+preprocessing must be fitted on the training split only.
