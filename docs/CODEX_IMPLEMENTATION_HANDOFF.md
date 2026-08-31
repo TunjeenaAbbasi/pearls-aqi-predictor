@@ -7,9 +7,10 @@ This is the permanent implementation-side continuation checkpoint for future Cod
 ## 2. Current repository state
 
 - Repository: `C:\Users\hp\OneDrive\Desktop\10 pearls\pearls-aqi-predictor`
-- Branch/upstream: `main` tracking `origin/main`; clean when created.
-- Latest commit: `3e6b18d ci: run tests through project Python`.
-- Relevant history: `b849d69`, `40bbf8c`, `412c827`, `41c506e`.
+- Branch/upstream: `main` tracking `origin/main`; Day-3 ML + SHAP changes are
+  intentionally uncommitted for review.
+- Checkpoint starting HEAD: `f8d0c39 day-3-ml: add random forest validation comparison`.
+- Relevant ML history: `aa93962`, `17cdf15`, `d66d85a`, `a485681`.
 - Local work used CPython 3.13.5. Metadata supports >=3.11; CI uses 3.13.
 
 ## 3. Frozen architecture constraints
@@ -18,7 +19,7 @@ This is the permanent implementation-side continuation checkpoint for future Cod
 
 ## 4. Current pipeline state
 
-`src/config.py` safely loads environment configuration. `src/ingestion/` provides OpenWeather current/historical AQI and Open-Meteo historical weather. `src/storage/raw_storage.py` provides append-only JSONL, canonical SHA-256, duplicate/revision and validation records. `src/ingestion/historical.py` acquires historical data, outer-merges hourly sources, and writes a quality report. `src/preprocessing/` cleans/builds processed data. `src/features/` builds features, targets, and splits. The Day-3 backfill and incremental feature entry points reuse these contracts and enforce the ordered feature schema. Models, Hopsworks, registry, prediction API, dashboard, SHAP, and production scheduling are not implemented.
+`src/config.py` safely loads environment configuration. `src/ingestion/` provides OpenWeather current/historical AQI and Open-Meteo historical weather. `src/storage/raw_storage.py` provides append-only JSONL, canonical SHA-256, duplicate/revision and validation records. `src/ingestion/historical.py` acquires historical data, outer-merges hourly sources, and writes a quality report. `src/preprocessing/` cleans/builds processed data. `src/features/` builds features, targets, and splits. The backfill and incremental feature entry points reuse these contracts and enforce the ordered feature schema. Persistence, Ridge, Random Forest, validation comparison, locked-model finalization, local artifacts, and SHAP are implemented. Hopsworks, registry, prediction API, dashboard, and production scheduling are not implemented.
 
 ## 5. Data provider implementation
 
@@ -62,7 +63,12 @@ Timestamps are UTC-aware, sorted, unique, and hourly. Populated AQI must be inte
 
 ## 12. Test coverage
 
-`tests/unit/test_config.py` covers config; `test_ingestion.py` and `test_raw_storage.py` cover mocked provider/retry/audit behavior; `test_historical_sources.py` covers historical rejection handling. `tests/integration/test_openweather_ingestion_flow.py` covers mocked ingestion-to-storage. `tests/features/test_cleaning.py`, `test_aqi_features.py`, `test_targets.py`, and `test_temporal_split.py` cover validation, leakage, exact targets, and split contracts. `tests/integration/test_training_inference_feature_schema.py` protects the ordered 56-feature no-weather schema; `test_day3_pipelines.py` covers offline backfill orchestration, historical/incremental compatibility, context requirements, and quality-report counts.
+`tests/unit/` covers configuration, mocked providers, storage, and historical
+rejections. `tests/features/` and `tests/integration/` cover leakage-safe data,
+targets, splits, pipelines, and training/inference schema compatibility.
+`tests/models/` covers contracts, metrics, Persistence, Ridge, Random Forest,
+validation-only comparison, locked finalization/artifacts, and genuine SHAP.
+The complete post-checkpoint suite has 147 passing tests.
 
 ## 13. Quality gates
 
@@ -86,11 +92,20 @@ Do not redesign frozen architecture, rescale OpenWeather AQI, randomly split tim
 
 ## 18. Deferred work
 
-Completed: configuration, ingestion/raw storage, historical acquisition, cleaning, features, exact targets, temporal splits, thin backfill/incremental pipelines, schema compatibility checks, and tests. Deferred: Hopsworks Feature Store/Registry, models/training/evaluation/selection, serving, Streamlit, SHAP, production scheduling, and end-to-end serving.
+Completed: configuration, ingestion/raw storage, historical acquisition,
+cleaning, features, exact targets, temporal splits, thin backfill/incremental
+pipelines, Persistence/Ridge/Random Forest evaluation, validation-only model
+selection, one-time locked-model TEST evaluation, local artifacts, and SHAP.
+Deferred: Hopsworks Feature Store/Registry and promotion, serving, Streamlit,
+production scheduling, and end-to-end serving.
 
 ## 19. Exact resume point
 
-Do not repeat backfill or regenerate ignored data unless requested. After the Day-3 completion diff is reviewed and committed, the frozen plan's next logical milestone is Day 4 training/Feature Store/Registry. `feature_pipeline.yml` remains manually triggered because production scheduling is intentionally deferred until Day 5.
+Do not repeat backfill, regenerate ignored data, rerun candidate tuning on TEST,
+or rerun the one-time final evaluation. After the Day-3 ML + SHAP diff is
+reviewed and committed, the next boundary is Day 4 Hopsworks Feature
+Store/Model Registry integration and promotion. `feature_pipeline.yml` remains
+manually triggered because production scheduling is intentionally deferred.
 
 ## 20. Future Codex startup checklist
 
@@ -99,3 +114,15 @@ Confirm repository/branch/upstream and Git status; read `AGENTS.md`, architectur
 ## 21. Compact resume prompt
 
 > Read `docs/CODEX_IMPLEMENTATION_HANDOFF.md`, inspect current repository and Git state, preserve frozen architecture, do not redo completed work, verify drift using quality gates, and implement only the requested next milestone. Never expose secrets, leak future data, randomly split time series, or silently impute provider data.
+
+## 22. Day-3 ML + SHAP release evidence
+
+Run `20260831T103710Z_f8d0c39` locked 1d RF-C, 2d Ridge alpha 100,
+and 3d RF-C before the first TEST access. Pipelines were fit on TRAIN only;
+there was no TRAIN+VALIDATION refit and TEST did not alter selection. Test RMSE
+was 0.766537 (1d), 0.912804 (2d), and 1.027862 (3d), with 8,446 rows per
+horizon. The RF horizons retain generalization warnings, especially 3d.
+Tree/Linear/Tree SHAP explanations passed additivity on deterministic 256-row
+samples. Complete local artifacts are Git-ignored under
+`artifacts/ml/<run_id>/<horizon>/<family>/`; `docs/model_card.md` holds complete
+metrics, hashes, limitations, and release assessments. TensorFlow is deferred.

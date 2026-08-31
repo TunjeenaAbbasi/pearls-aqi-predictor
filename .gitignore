@@ -26,6 +26,9 @@ data/raw/
 data/historical/
 data/processed/
 
+# Generated local model-release outputs
+artifacts/ml/
+
 # IDE and operating system files
 .vscode/
 .idea/
