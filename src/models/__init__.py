@@ -1,5 +1,17 @@
 """Shared contracts for horizon-specific AQI forecasting models."""
 
+from src.models.comparison import (
+    ComparisonContractError,
+    ModelComparisonRow,
+    NumericValidationNominee,
+    ResidualSummary,
+    SeniorReviewResult,
+    TemporalStabilitySummary,
+    build_common_baseline_comparison,
+    build_learned_model_comparison,
+    review_numeric_validation_nominee,
+    select_numeric_validation_nominee,
+)
 from src.models.contracts import (
     HORIZON_TARGETS,
     PROJECT_RANDOM_SEED,
@@ -36,6 +48,20 @@ from src.models.persistence import (
     PersistenceUnavailableError,
     evaluate_persistence,
     persistence_predictions,
+)
+from src.models.random_forest import (
+    RANDOM_FOREST_CONFIGURATIONS,
+    FittedRandomForest,
+    RandomForestConfiguration,
+    RandomForestContractError,
+    RandomForestEvaluation,
+    build_random_forest_pipeline,
+    evaluate_random_forest_candidates,
+    evaluate_random_forest_on_common_validation,
+    fit_random_forest,
+    predict_random_forest,
+    select_best_random_forest_candidate,
+    validate_random_forest_training_inputs,
 )
 from src.models.ridge import (
     LEARNED_VALIDATION_COHORT,
@@ -94,4 +120,26 @@ __all__ = [
     "select_best_ridge_candidate",
     "validate_processed_frame",
     "validate_ridge_training_inputs",
+    "ComparisonContractError",
+    "FittedRandomForest",
+    "ModelComparisonRow",
+    "NumericValidationNominee",
+    "RANDOM_FOREST_CONFIGURATIONS",
+    "RandomForestConfiguration",
+    "RandomForestContractError",
+    "RandomForestEvaluation",
+    "ResidualSummary",
+    "SeniorReviewResult",
+    "TemporalStabilitySummary",
+    "build_common_baseline_comparison",
+    "build_learned_model_comparison",
+    "build_random_forest_pipeline",
+    "evaluate_random_forest_candidates",
+    "evaluate_random_forest_on_common_validation",
+    "fit_random_forest",
+    "predict_random_forest",
+    "review_numeric_validation_nominee",
+    "select_best_random_forest_candidate",
+    "select_numeric_validation_nominee",
+    "validate_random_forest_training_inputs",
 ]
